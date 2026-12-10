@@ -1,19 +1,12 @@
-
 import re
 
 REASON_MAP = {
     "account takeover": "ACCOUNT_TAKEOVER",
     "mule activity": "MULE_ACTIVITY",
     "social engineering scam": "SOCIAL_ENGINEERING",
-    "mule activity": "MULE_ACTIVITY",
     "card testing": "CARD_TESTING",
     "dormant reactivation": "DORMANT_REACTIVATION",
 }
-
-
-def _number(text, default=None):
-    m = re.search(r"(?<!\w)(\d+)(?!\w)", text)
-    return int(m.group(1)) if m else default
 
 
 def _find_threshold(text, phrases, default=None):
