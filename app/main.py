@@ -27,7 +27,7 @@ async def handle_domain_error(_request: Request, exc: NightWatchError) -> JSONRe
     return JSONResponse(status_code=exc.status_code, content={"error": exc.code})
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> JSONResponse:
     return JSONResponse(status_code=200, content={"status": "ok"})
 

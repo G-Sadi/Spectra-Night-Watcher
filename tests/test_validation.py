@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import httpx
 import pytest
 
 from app.api.errors import (
@@ -9,6 +10,7 @@ from app.api.errors import (
     UnknownTypeError,
 )
 from app.api.validation import parse_dhaka_ts, parse_raw_json, validate_event
+from app.main import app
 
 
 def _base_transfer() -> dict:
@@ -182,3 +184,15 @@ def test_session_start_validation() -> None:
     }
     meta = validate_event(ev)
     assert isinstance(meta["ts_epoch"], int)
+
+
+@pytest.mark.asyncio
+async def test_health_get_and_head() -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        get_resp = await client.get("/health")
+        assert get_resp.status_code == 200
+        assert get_resp.json() == {"status": "ok"}
+
+        head_resp = await client.head("/health")
+        assert head_resp.status_code == 200
