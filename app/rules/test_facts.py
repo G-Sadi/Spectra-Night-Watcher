@@ -1,6 +1,4 @@
-
-from facts import build_builtin_facts, resolve_fact
-
+from rules.facts import build_builtin_facts, resolve_fact
 
 def test_money_out_builtin_facts():
     event = {
