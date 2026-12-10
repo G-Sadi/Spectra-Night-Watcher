@@ -1,377 +1,165 @@
 {
-  "compiled_rules_cache": {
-    "Decline and freeze any transfer to a confirmed fraud counterparty": {
-      "all": [
-        {"field": "event.type", "op": "eq", "value": "TRANSFER"},
-        {"field": "counterparty.confirmed_fraud", "op": "eq", "value": true}
+ "night": "P-03",
+ "path": "main",
+ "waves": [
+  {
+   "kind": "ooo",
+   "order": [4, 3]
+  }
+ ],
+ "saved_reference": -22500.0,
+ "saved_if_answered": -22500.0,
+ "night_taka": null,
+ "deliveries": [
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 1,
+    "received_at": "2026-12-10T22:30:00+06:00",
+    "ts": "2026-12-10T22:30:00+06:00",
+    "type": "SESSION_START",
+    "config": {
+     "night_start": "2026-12-10T22:30:00+06:00",
+     "night_end": "2026-12-11T04:00:00+06:00",
+     "hold_capacity_per_hour": 5,
+     "gap_timeout_ms": 1500,
+     "accounts": [
+      {"account_id": "A-113", "customer_id": "C-113", "balance": 80000}
+     ],
+     "rules": {
+      "version": "R-1",
+      "default": {"decision": "APPROVE", "reason": "NONE"},
+      "rules": [
+       {
+        "id": "R-ATO-02",
+        "priority": 10,
+        "enabled": true,
+        "text": "If the customer's SIM was swapped 60 minutes ago or less, and it's a transfer to a payee they have never paid before, and on top of both of those either the amount is 50000 Taka or more or the account has already sent 1 or more outgoing payments (transfers, MFS cash-outs, card payments or bill payments) in the 10 minutes before this one, then decline it as an account takeover, freeze the account, and don't check any further rules."
+       }
       ]
-    },
-    "Hold any outbound transaction over 5000": {
-      "field": "event.amount", "op": "gt", "value": 5000
-    },
-    "Hold when 30m inclusive outbound sum exceeds 8000": {
-      "field": "f.out_sum_30m_inc", "op": "gt", "value": 8000
-    },
-    "Hold if memo mentions urgent or crypto": {
-      "field": "event.memo", "op": "contains_any", "value": ["urgent", "crypto"]
-    },
-    "Disabled test rule": {
-      "field": "f.out_count_10m", "op": "gt", "value": 0
-    },
-    "Decline MFS cashout over 15000 at night": {
-      "all": [
-        {"field": "event.type", "op": "eq", "value": "MFS_CASHOUT"},
-        {"field": "event.amount", "op": "gt", "value": 15000},
-        {"field": "txn.hour", "op": "gte", "value": 22}
-      ]
+     }
     }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
   },
-  "waves": [
-    [
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 2,
+    "received_at": "2026-12-10T22:40:02+06:00",
+    "ts": "2026-12-10T22:40:00+06:00",
+    "type": "LOGIN",
+    "customer": {"id": "C-113", "segment": "SALARIED", "age_band": "26-35", "avg_monthly_out": 30000, "home_geo": "Rajshahi", "account_age_days": 1460, "last_active_days": 1},
+    "device_id": "D-ff02",
+    "geo": "Dhaka",
+    "success": false
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 3,
+    "received_at": "2026-12-10T23:06:10+06:00",
+    "ts": "2026-12-10T23:03:00+06:00",
+    "type": "LOGIN",
+    "customer": {"id": "C-113", "segment": "SALARIED", "age_band": "26-35", "avg_monthly_out": 30000, "home_geo": "Rajshahi", "account_age_days": 1460, "last_active_days": 1},
+    "device_id": "D-ff02",
+    "geo": "Dhaka",
+    "success": false
+   },
+   "wave": "ooo",
+   "block": 0,
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 4,
+    "received_at": "2026-12-10T23:05:04+06:00",
+    "ts": "2026-12-10T23:05:00+06:00",
+    "type": "SIM_SWAP",
+    "customer": {"id": "C-113", "segment": "SALARIED", "age_band": "26-35", "avg_monthly_out": 30000, "home_geo": "Rajshahi", "account_age_days": 1460, "last_active_days": 1}
+   },
+   "wave": "ooo",
+   "block": 0,
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 5,
+    "received_at": "2026-12-10T23:10:00+06:00",
+    "ts": "2026-12-10T23:10:00+06:00",
+    "type": "RULES_UPDATE",
+    "rules": {
+     "version": "R-2",
+     "default": {"decision": "APPROVE", "reason": "NONE"},
+     "rules": [
       {
-        "label": "session_start",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 0,
-          "type": "SESSION_START",
-          "ts": "2026-12-10T22:00:00+06:00",
-          "received_at": "2026-12-10T22:00:01+06:00",
-          "config": {
-            "night_start": 22,
-            "night_end": 6,
-            "hold_capacity_per_hour": 3,
-            "gap_timeout_ms": 1500,
-            "accounts": [
-              {"account_id": "acc_alice", "balance": 50000, "avg_monthly_out": 10000},
-              {"account_id": "acc_bob", "balance": 10000, "avg_monthly_out": 5000},
-              {"account_id": "acc_mule", "balance": 0, "avg_monthly_out": 0}
-            ],
-            "rules": {
-              "default": "APPROVE",
-              "rules": [
-                {
-                  "id": "r_confirmed_fraud",
-                  "priority": 1,
-                  "enabled": true,
-                  "action": "DECLINE",
-                  "reason_code": "CONFIRMED_FRAUD_PAYEE",
-                  "stop": true,
-                  "freeze": true,
-                  "text": "Decline and freeze any transfer to a confirmed fraud counterparty"
-                },
-                {
-                  "id": "r_high_amt",
-                  "priority": 10,
-                  "enabled": true,
-                  "action": "HOLD",
-                  "reason_code": "HIGH_AMOUNT",
-                  "text": "Hold any outbound transaction over 5000"
-                },
-                {
-                  "id": "r_vel_30m",
-                  "priority": 20,
-                  "enabled": true,
-                  "action": "HOLD",
-                  "reason_code": "VELOCITY_30M",
-                  "text": "Hold when 30m inclusive outbound sum exceeds 8000"
-                },
-                {
-                  "id": "r_memo",
-                  "priority": 30,
-                  "enabled": true,
-                  "action": "HOLD",
-                  "reason_code": "SUSPICIOUS_MEMO",
-                  "text": "Hold if memo mentions urgent or crypto"
-                },
-                {
-                  "id": "r_disabled",
-                  "priority": 5,
-                  "enabled": false,
-                  "action": "DECLINE",
-                  "reason_code": "DISABLED_RC",
-                  "text": "Disabled test rule"
-                }
-              ]
-            }
-          }
-        },
-        "expected": {
-          "status": 200,
-          "decision": "ACK",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": []
-        }
+       "id": "R-ATO-02",
+       "priority": 10,
+       "enabled": true,
+       "text": "Decline it as an account takeover and freeze the account when three things come together: the customer's latest SIM swap was 60 minutes ago or less, it's a transfer to a payee this customer has never paid before, and either the amount is at least 50000 Taka or this account already made at least 1 outgoing payment (a transfer, MFS cash-out, card payment or bill payment) in the 10 minutes before this one. Once that matches, don't check any further rules."
+      },
+      {
+       "id": "R-ATO-03",
+       "priority": 20,
+       "enabled": true,
+       "text": "If the customer has failed to log in 2 or more times in the 45 minutes before this event, and their SIM was swapped 60 minutes ago or less, hold it for the analysts as an account takeover, and keep checking the rest."
       }
-    ],
-    [
-      {
-        "label": "ooo_seq_2_transfer_to_bob",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 2,
-          "type": "TRANSFER",
-          "ts": "2026-12-10T22:02:00+06:00",
-          "received_at": "2026-12-10T22:02:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 6000,
-          "rail": "INTERNAL",
-          "device_id": "dev_alice",
-          "geo": "Dhaka",
-          "memo": "URGENT invoice",
-          "counterparty": {
-            "account_id": "acc_bob",
-            "bank": "Spectra",
-            "name": "Bob",
-            "first_seen": null
-          }
-        },
-        "expected": {
-          "status": 200,
-          "decision": "HOLD",
-          "reason_codes": ["HIGH_AMOUNT", "SUSPICIOUS_MEMO"],
-          "matched_rules": ["r_high_amt", "r_memo"],
-          "actions": [],
-          "balance_after": 47000,
-          "facts": {
-            "counterparty.confirmed_fraud": false,
-            "f.out_sum_30m_inc": 6000
-          }
-        }
-      },
-      {
-        "label": "seq_1_salary_credit",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 1,
-          "type": "SALARY_CREDIT",
-          "ts": "2026-12-10T22:01:00+06:00",
-          "received_at": "2026-12-10T22:01:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 3000,
-          "source": "Employer"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "APPROVE",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": [],
-          "balance_after": 53000
-        }
-      }
-    ],
-    [
-      {
-        "label": "seq_3_verdict_legit_captures_hold",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 3,
-          "type": "ANALYST_VERDICT",
-          "ts": "2026-12-10T22:03:00+06:00",
-          "received_at": "2026-12-10T22:03:01+06:00",
-          "ref_seq": 2,
-          "verdict": "LEGIT"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "ACK",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": []
-        }
-      },
-      {
-        "label": "seq_4_transfer_to_mule_held_by_velocity",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 4,
-          "type": "TRANSFER",
-          "ts": "2026-12-10T22:05:00+06:00",
-          "received_at": "2026-12-10T22:05:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 2500,
-          "rail": "INTERNAL",
-          "device_id": "dev_alice",
-          "geo": "Dhaka",
-          "counterparty": {
-            "account_id": "acc_mule",
-            "bank": "Spectra",
-            "name": "Mule",
-            "first_seen": null
-          }
-        },
-        "expected": {
-          "status": 200,
-          "decision": "HOLD",
-          "reason_codes": ["VELOCITY_30M"],
-          "matched_rules": ["r_vel_30m"],
-          "actions": [],
-          "balance_after": 44500,
-          "facts": {
-            "counterparty.confirmed_fraud": false,
-            "f.out_sum_30m_inc": 8500
-          }
-        }
-      },
-      {
-        "label": "seq_5_verdict_fraud_releases_and_marks_mule",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 5,
-          "type": "ANALYST_VERDICT",
-          "ts": "2026-12-10T22:06:00+06:00",
-          "received_at": "2026-12-10T22:06:01+06:00",
-          "ref_seq": 4,
-          "verdict": "FRAUD"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "ACK",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": []
-        }
-      },
-      {
-        "label": "seq_6_transfer_to_mule_declined_and_frozen",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 6,
-          "type": "TRANSFER",
-          "ts": "2026-12-10T22:07:00+06:00",
-          "received_at": "2026-12-10T22:07:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 1000,
-          "rail": "INTERNAL",
-          "device_id": "dev_alice",
-          "geo": "Dhaka",
-          "counterparty": {
-            "account_id": "acc_mule",
-            "bank": "Spectra",
-            "name": "Mule",
-            "first_seen": null
-          }
-        },
-        "expected": {
-          "status": 200,
-          "decision": "DECLINE",
-          "reason_codes": ["CONFIRMED_FRAUD_PAYEE"],
-          "matched_rules": ["r_confirmed_fraud"],
-          "actions": [{"type": "FREEZE", "account_id": "acc_alice"}],
-          "balance_after": 47000,
-          "facts": {
-            "counterparty.confirmed_fraud": true,
-            "f.out_sum_30m_inc": 9500
-          }
-        }
-      },
-      {
-        "label": "seq_7_card_txn_on_frozen_account",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 7,
-          "type": "CARD_TXN",
-          "ts": "2026-12-10T22:08:00+06:00",
-          "received_at": "2026-12-10T22:08:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 500,
-          "card_id": "card_1",
-          "merchant": {"id": "m_1", "category": "5411", "country": "BD"},
-          "entry_mode": "POS"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "DECLINE",
-          "reason_codes": ["ACCOUNT_FROZEN"],
-          "matched_rules": [],
-          "actions": [],
-          "balance_after": 47000
-        }
-      },
-      {
-        "label": "seq_8_remittance_in_while_frozen",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 8,
-          "type": "REMITTANCE_IN",
-          "ts": "2026-12-10T22:09:00+06:00",
-          "received_at": "2026-12-10T22:09:01+06:00",
-          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
-          "account_id": "acc_alice",
-          "amount": 2000,
-          "source_country": "AE"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "APPROVE",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": [],
-          "balance_after": 49000
-        }
-      },
-      {
-        "label": "seq_9_rules_update",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 9,
-          "type": "RULES_UPDATE",
-          "ts": "2026-12-10T22:10:00+06:00",
-          "received_at": "2026-12-10T22:10:01+06:00",
-          "rules": {
-            "default": "APPROVE",
-            "rules": [
-              {
-                "id": "r_night_cashout",
-                "priority": 1,
-                "enabled": true,
-                "action": "DECLINE",
-                "reason_code": "NIGHT_CASHOUT",
-                "text": "Decline MFS cashout over 15000 at night"
-              }
-            ]
-          }
-        },
-        "expected": {
-          "status": 200,
-          "decision": "ACK",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": []
-        }
-      },
-      {
-        "label": "seq_10_bob_mfs_cashout_approved",
-        "event": {
-          "session_id": "night0-s1",
-          "seq": 10,
-          "type": "MFS_CASHOUT",
-          "ts": "2026-12-10T22:11:00+06:00",
-          "received_at": "2026-12-10T22:11:01+06:00",
-          "customer": {"id": "cust_bob", "home_geo": "Dhaka"},
-          "account_id": "acc_bob",
-          "amount": 5000,
-          "agent_id": "agent_1",
-          "geo": "Dhaka"
-        },
-        "expected": {
-          "status": 200,
-          "decision": "APPROVE",
-          "reason_codes": ["NONE"],
-          "matched_rules": [],
-          "actions": [],
-          "balance_after": 11000,
-          "facts": {
-            "txn.hour": 22
-          }
-        }
-      }
-    ]
-  ]
+     ]
+    }
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  },
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 6,
+    "received_at": "2026-12-10T23:20:03+06:00",
+    "ts": "2026-12-10T23:20:00+06:00",
+    "type": "TRANSFER",
+    "customer": {"id": "C-113", "segment": "SALARIED", "age_band": "26-35", "avg_monthly_out": 30000, "home_geo": "Rajshahi", "account_age_days": 1460, "last_active_days": 1},
+    "account_id": "A-113",
+    "rail": "NPSB",
+    "device_id": "D-ff02",
+    "geo": "Dhaka",
+    "counterparty": {"account_id": "X-771", "bank": "Eastern Bank", "name": "Rakib Traders", "first_seen": null},
+    "amount": 15000,
+    "memo": "invest bonus"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {
+    "decision": "HOLD",
+    "reason_codes": ["ACCOUNT_TAKEOVER"],
+    "matched_rules": ["R-ATO-03"],
+    "actions": [],
+    "balance_after": 65000,
+    "facts": {"f.mins_since_sim_swap": 15, "counterparty.is_new": true, "f.out_count_10m": 0, "f.failed_logins_45m": 2},
+    "explanation": "HOLD by R-ATO-03 (ACCOUNT_TAKEOVER); facts: f.mins_since_sim_swap=15, counterparty.is_new=true, f.out_count_10m=0, f.failed_logins_45m=2."
+   }
+  },
+  {
+   "event": {
+    "session_id": "S-014",
+    "seq": 7,
+    "received_at": "2026-12-10T23:30:00+06:00",
+    "ts": "2026-12-10T23:30:00+06:00",
+    "type": "SESSION_END"
+   },
+   "wave": "seq",
+   "status": 200,
+   "body": {"decision": "ACK", "reason_codes": ["NONE"], "matched_rules": [], "actions": []}
+  }
+ ]
 }

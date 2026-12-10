@@ -126,7 +126,11 @@ def _validate_optional_memo(payload: dict[str, Any]) -> None:
 
 def extract_ruleset_spec(raw_rules: Any) -> tuple[str, list[dict[str, Any]]]:
     if isinstance(raw_rules, dict):
-        default_dec = raw_rules.get("default", "APPROVE")
+        raw_default = raw_rules.get("default", "APPROVE")
+        if isinstance(raw_default, dict):
+            default_dec = raw_default.get("decision", "APPROVE")
+        else:
+            default_dec = raw_default
         rules_list = raw_rules.get("rules", [])
         return default_dec, rules_list
     return "APPROVE", raw_rules
@@ -135,10 +139,21 @@ def extract_ruleset_spec(raw_rules: Any) -> tuple[str, list[dict[str, Any]]]:
 def _validate_rules_container(raw_rules: Any, path: str = "rules") -> None:
     if isinstance(raw_rules, dict):
         if "default" in raw_rules and raw_rules["default"] is not None:
-            default_dec = raw_rules["default"]
-            if not isinstance(default_dec, str) or default_dec not in VALID_ACTIONS:
+            default_val = raw_rules["default"]
+            if isinstance(default_val, dict):
+                default_dec = _require_non_empty_str(default_val, "decision", f"{path}.default.decision")
+                if default_dec not in VALID_ACTIONS:
+                    raise InvalidFieldError(
+                        f"{path}.default.decision", f"must be one of {sorted(VALID_ACTIONS)}"
+                    )
+                if "reason" in default_val and default_val["reason"] is not None:
+                    if not isinstance(default_val["reason"], str):
+                        raise InvalidFieldError(f"{path}.default.reason", "must be a string")
+            elif isinstance(default_val, str) and default_val in VALID_ACTIONS:
+                pass
+            else:
                 raise InvalidFieldError(
-                    f"{path}.default", f"must be one of {sorted(VALID_ACTIONS)}"
+                    f"{path}.default", f"must be one of {sorted(VALID_ACTIONS)} or an object with decision"
                 )
         rules_list = _require_present(raw_rules, "rules", f"{path}.rules")
         rules_path = f"{path}.rules"
@@ -158,10 +173,13 @@ def _validate_rules_container(raw_rules: Any, path: str = "rules") -> None:
         _require_non_empty_str(rule, "id", f"{rpath}.id")
         _require_strict_int(rule, "priority", path=f"{rpath}.priority")
         _require_bool(rule, "enabled", f"{rpath}.enabled")
-        action = _require_non_empty_str(rule, "action", f"{rpath}.action")
-        if action not in VALID_ACTIONS:
-            raise InvalidFieldError(f"{rpath}.action", f"must be one of {sorted(VALID_ACTIONS)}")
-        _require_non_empty_str(rule, "reason_code", f"{rpath}.reason_code")
+        if "action" in rule and rule["action"] is not None:
+            action = rule["action"]
+            if not is_non_empty_str(action) or action not in VALID_ACTIONS:
+                raise InvalidFieldError(f"{rpath}.action", f"must be one of {sorted(VALID_ACTIONS)}")
+        if "reason_code" in rule and rule["reason_code"] is not None:
+            if not is_non_empty_str(rule["reason_code"]):
+                raise InvalidFieldError(f"{rpath}.reason_code", "must be a non-empty string")
         _require_non_empty_str(rule, "text", f"{rpath}.text")
         if "stop" in rule and rule["stop"] is not None and type(rule["stop"]) is not bool:
             raise InvalidFieldError(f"{rpath}.stop", "must be a boolean")
@@ -169,13 +187,25 @@ def _validate_rules_container(raw_rules: Any, path: str = "rules") -> None:
             raise InvalidFieldError(f"{rpath}.freeze", "must be a boolean")
 
 
+def _validate_night_bound(cfg: dict[str, Any], key: str) -> None:
+    path = f"config.{key}"
+    val = _require_present(cfg, key, path)
+    if is_strict_int(val):
+        if val < 0 or val > 23:
+            raise InvalidFieldError(path, "must be between 0 and 23")
+    elif isinstance(val, str):
+        parse_dhaka_ts(val, path)
+    else:
+        raise InvalidFieldError(path, "must be an integer (0-23) or Dhaka ISO timestamp")
+
+
 def _validate_session_start(payload: dict[str, Any]) -> None:
     cfg = _require_present(payload, "config", "config")
     if not isinstance(cfg, dict):
         raise InvalidFieldError("config", "must be an object")
 
-    _require_strict_int(cfg, "night_start", min_value=0, max_value=23, path="config.night_start")
-    _require_strict_int(cfg, "night_end", min_value=0, max_value=23, path="config.night_end")
+    _validate_night_bound(cfg, "night_start")
+    _validate_night_bound(cfg, "night_end")
     _require_strict_int(
         cfg, "hold_capacity_per_hour", min_value=0, path="config.hold_capacity_per_hour"
     )
