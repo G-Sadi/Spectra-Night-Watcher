@@ -1,0 +1,22 @@
+[
+  "test_facts.py::test_confirmed_fraud_payee",
+  "test_facts.py::test_counterparty_first_seen_days",
+  "test_facts.py::test_minutes_since_beneficiary_add",
+  "test_facts.py::test_money_out_builtin_facts",
+  "test_facts.py::test_resolve_fact",
+  "test_features.py::test_boolean_amount_is_not_counted_as_money",
+  "test_features.py::test_card_features",
+  "test_features.py::test_counterparty_senders",
+  "test_features.py::test_current_event_not_included_in_tr_max",
+  "test_features.py::test_exact_10_minute_boundary",
+  "test_features.py::test_failed_logins_45m",
+  "test_features.py::test_other_account_and_card_are_ignored",
+  "test_features.py::test_out_count_and_sum",
+  "test_features.py::test_small_card_10m",
+  "test_features.py::test_tr_max_60m",
+  "test_member2.py::test_p03_rato03",
+  "test_operators.py::test_operators",
+  "test_rule_engine.py::test_default_when_no_rules_match",
+  "test_rule_engine.py::test_p03_returns_hold",
+  "test_rule_engine.py::test_stop_true_stops_later_rules"
+]
