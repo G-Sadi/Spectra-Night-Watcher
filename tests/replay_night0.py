@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+
+from app.main import app
+from app.rules.compiler import cache_compiled_text, clear_compile_cache
+from app.session.sequencer import sequencer_manager
+
+FIXTURE_PATH = Path(__file__).resolve().parent.parent / "fixtures" / "Night_Watch_Night_0.json"
+
+
+async def run_replay() -> list[str]:
+    data = json.loads(FIXTURE_PATH.read_text(encoding="utf-8"))
+    clear_compile_cache()
+    sequencer_manager.clear()
+
+    for text, ast_dict in data.get("compiled_rules_cache", {}).items():
+        cache_compiled_text(text, ast_dict)
+
+    diffs: list[str] = []
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        for wave_idx, wave in enumerate(data["waves"]):
+            responses = await asyncio.gather(
+                *(client.post("/decide", json=item["event"]) for item in wave)
+            )
+            for item, resp in zip(wave, responses):
+                label = item["label"]
+                exp = item["expected"]
+                if resp.status_code != exp["status"]:
+                    diffs.append(f"[wave {wave_idx} {label}] status {resp.status_code} != {exp['status']}")
+                    continue
+                body: dict[str, Any] = resp.json()
+                for field in ("decision", "reason_codes", "matched_rules", "actions", "balance_after", "facts"):
+                    if field in exp and body.get(field) != exp[field]:
+                        diffs.append(
+                            f"[wave {wave_idx} {label}] {field}: {body.get(field)!r} != {exp[field]!r}"
+                        )
+
+    sequencer_manager.clear()
+    clear_compile_cache()
+    return diffs
+
+
+@pytest.mark.asyncio
+async def test_replay_night0() -> None:
+    diffs = await run_replay()
+    assert diffs == [], "Night 0 replay diffs:\n" + "\n".join(diffs)
+
+
+if __name__ == "__main__":
+    failures = asyncio.run(run_replay())
+    if failures:
+        print("FAILURES:")
+        for line in failures:
+            print(" ", line)
+        raise SystemExit(1)
+    print("Night 0 replay passed with 0 diffs.")
