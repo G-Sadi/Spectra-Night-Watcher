@@ -22,7 +22,7 @@ class Settings:
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or "",
             gemini_model=os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite",
-            compile_timeout_s=float(os.getenv("COMPILE_TIMEOUT_S", "5.0")),
+            compile_timeout_s=float(os.getenv("COMPILE_TIMEOUT_S", "6.5")),
             compile_retries=int(os.getenv("COMPILE_RETRIES", "1")),
             gap_timeout_ms=int(os.getenv("GAP_TIMEOUT_MS", "1500")),
             default_hold_capacity_per_hour=int(os.getenv("HOLD_CAPACITY_PER_HOUR", "3")),

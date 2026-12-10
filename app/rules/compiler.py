@@ -19,14 +19,23 @@ logger = logging.getLogger("night_watch")
 _TEXT_CACHE: dict[str, tuple[ConditionNode, dict[str, Any]]] = {}
 
 
+def _normalize_upper(val: Any) -> str | None:
+    if not isinstance(val, str):
+        return None
+    cleaned = val.strip().upper()
+    return cleaned or None
+
+
 def _unpack_compiled_payload(data: dict[str, Any]) -> tuple[ConditionNode, dict[str, Any]]:
     if "condition" in data and isinstance(data["condition"], dict):
         node = parse_ast(data["condition"])
+        raw_action = data.get("action") if data.get("action") is not None else data.get("decision")
+        raw_reason = data.get("reason_code") if data.get("reason_code") is not None else data.get("reason")
         meta = {
-            "action": data.get("action"),
-            "reason_code": data.get("reason_code"),
-            "stop": data.get("stop"),
-            "freeze": data.get("freeze"),
+            "action": _normalize_upper(raw_action),
+            "reason_code": _normalize_upper(raw_reason),
+            "stop": bool(data.get("stop", False)),
+            "freeze": bool(data.get("freeze", False)),
         }
         return node, meta
     return parse_ast(data), {}
@@ -96,10 +105,12 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
             system_instruction=_build_system_prompt(),
         )
         model_name = settings.gemini_model or "gemini-3.5-flash-lite"
+        timeout_s = max(settings.compile_timeout_s, 6.5)
+        retries = max(settings.compile_retries, 1)
         last_exc: Exception | None = None
         node: ConditionNode | None = None
         meta: dict[str, Any] = {}
-        for attempt in range(settings.compile_retries + 1):
+        for attempt in range(retries + 1):
             try:
                 resp = await asyncio.wait_for(
                     client.aio.models.generate_content(
@@ -107,7 +118,7 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
                         contents=text,
                         config=cfg,
                     ),
-                    timeout=settings.compile_timeout_s,
+                    timeout=timeout_s,
                 )
                 ast_dict = json.loads(resp.text)
                 node, meta = _unpack_compiled_payload(ast_dict)
@@ -115,7 +126,9 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
                 break
             except Exception as exc:
                 last_exc = exc
-                if attempt == settings.compile_retries:
+                if attempt < retries:
+                    await asyncio.sleep(0.3)
+                else:
                     logger.exception("Rule compilation failed for rule %s", rule_id)
 
         if last_exc is not None or node is None:
@@ -125,8 +138,10 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
     else:
         node, meta = cached
 
-    action = rule.get("action") or meta.get("action") or "HOLD"
-    reason_code = rule.get("reason_code") or meta.get("reason_code") or "RULE_MATCHED"
+    raw_action = rule.get("action") or rule.get("decision") or meta.get("action") or "HOLD"
+    raw_reason = rule.get("reason_code") or rule.get("reason") or meta.get("reason_code") or "RULE_MATCHED"
+    action = _normalize_upper(raw_action) or "HOLD"
+    reason_code = _normalize_upper(raw_reason) or "RULE_MATCHED"
     stop = bool(rule["stop"]) if rule.get("stop") is not None else bool(meta.get("stop", False))
     freeze = bool(rule["freeze"]) if rule.get("freeze") is not None else bool(meta.get("freeze", False))
 

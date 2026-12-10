@@ -10,6 +10,7 @@ from app.api.errors import NightWatchError
 from app.api.validation import parse_raw_json, validate_event
 from app.session.sequencer import sequencer_manager
 
+logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("night_watch")
 
 

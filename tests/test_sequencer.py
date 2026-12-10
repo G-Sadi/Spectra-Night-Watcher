@@ -134,7 +134,13 @@ async def test_400_unknown_account_does_not_occupy_seq() -> None:
 
 
 @pytest.mark.asyncio
-async def test_422_session_start_keeps_accounts_and_caches_422() -> None:
+async def test_422_session_start_keeps_accounts_and_caches_422(monkeypatch: pytest.MonkeyPatch) -> None:
+    from dataclasses import replace
+    from app.config import settings
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr("app.rules.compiler.settings", replace(settings, gemini_api_key=""))
     clear_compile_cache()
     mgr = SequencerManager(gap_timeout_ms=100)
     ev = _session_start("s1", 0)

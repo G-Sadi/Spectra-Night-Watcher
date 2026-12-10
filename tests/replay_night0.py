@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -126,6 +127,10 @@ async def run_replay(base_url: str | None = None, *, use_offline_cache: bool | N
 
     deliveries: list[dict[str, Any]] = data["deliveries"]
     waves: list[dict[str, Any]] = data.get("waves", [])
+    if base_url:
+        fresh_session_id = f"S-014-{int(time.time())}"
+        for d in deliveries:
+            d["event"]["session_id"] = fresh_session_id
 
     async with httpx.AsyncClient(**client_kwargs) as client:
         idx = 0
