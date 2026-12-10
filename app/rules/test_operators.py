@@ -1,6 +1,4 @@
-
-from operators import compare
-
+from rules.operators import compare
 
 def test_operators():
 
