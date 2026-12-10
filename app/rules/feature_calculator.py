@@ -358,6 +358,16 @@ def calculate_features(event, history):
         )
 
         result["f.bills_20m"] = len(bills)
+        
+        # Largest earlier transfer in the last 60 minutes
+        transfer_rows = rows(
+            {"TRANSFER"}, "account_id", account_id, 60
+        )
+
+        transfer_max = _max_amount(transfer_rows)
+
+        if transfer_max is not None:
+            result["f.tr_max_60m"] = transfer_max
 
     # --------------------------------------------------
     # CUSTOMER CASH-OUT AND AMOUNT FEATURES
@@ -458,6 +468,18 @@ def calculate_features(event, history):
 
         if maximum is not None:
             result["f.card_max_30m"] = maximum
+
+        # Small card transactions in the last 10 minutes
+        small_card_rows = rows(
+            {"CARD_TXN"}, "card_id", card_id, 10
+        )
+
+        result["f.small_card_10m"] = sum(
+            1 for h in small_card_rows
+            if isinstance(h.get("amount"), int)
+            and not isinstance(h.get("amount"), bool)
+            and h["amount"] <= 100
+        )
 
     # --------------------------------------------------
     # COUNTERPARTY / PAYEE FEATURES
