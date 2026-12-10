@@ -16,7 +16,7 @@ def apply_money_out(state: SessionState, event: dict[str, Any], decision: str) -
 
     if decision == "APPROVE":
         state.accounts[account_id] -= amount
-        if event["type"] == "TRANSFER" and event["counterparty"]["kind"] == "INTERNAL":
+        if event["type"] == "TRANSFER" and event["rail"] == "INTERNAL":
             cp_acc = event["counterparty"]["account_id"]
             state.accounts[cp_acc] += amount
     elif decision == "HOLD":
@@ -27,8 +27,8 @@ def apply_money_out(state: SessionState, event: dict[str, Any], decision: str) -
             account_id=account_id,
             amount=amount,
             event_type=event["type"],
+            rail=event.get("rail"),
             counterparty_account_id=cp["account_id"] if cp else None,
-            counterparty_kind=cp["kind"] if cp else None,
         )
 
     return state.available_balance(account_id)
@@ -43,7 +43,7 @@ def capture_hold(state: SessionState, hold: OpenHold) -> None:
     state.accounts[hold.account_id] -= hold.amount
     if (
         hold.event_type == "TRANSFER"
-        and hold.counterparty_kind == "INTERNAL"
+        and hold.rail == "INTERNAL"
         and hold.counterparty_account_id is not None
     ):
         state.accounts[hold.counterparty_account_id] += hold.amount

@@ -15,11 +15,14 @@ class CombineResult:
     should_freeze: bool
 
 
-def combine_matches(matches: list[CompiledRule]) -> CombineResult:
-    """Resolve multi-rule matches: DECLINE > HOLD > APPROVE, deduped reason_codes in eval order."""
+def combine_matches(
+    matches: list[CompiledRule],
+    default_decision: str = "APPROVE",
+) -> CombineResult:
+    """Resolve multi-match aggregation: DECLINE > HOLD > APPROVE; deduped reason_codes of winning decision."""
     if not matches:
         return CombineResult(
-            decision="APPROVE",
+            decision=default_decision,
             reason_codes=["NONE"],
             matched_rules=[],
             should_freeze=False,
@@ -31,7 +34,7 @@ def combine_matches(matches: list[CompiledRule]) -> CombineResult:
     reason_codes: list[str] = []
     seen_reasons: set[str] = set()
     for rule in matches:
-        if rule.reason_code not in seen_reasons:
+        if rule.action == decision and rule.reason_code not in seen_reasons:
             seen_reasons.add(rule.reason_code)
             reason_codes.append(rule.reason_code)
 

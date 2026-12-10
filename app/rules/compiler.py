@@ -5,7 +5,8 @@ import hashlib
 import json
 from typing import Any
 
-import httpx
+from google import genai
+from google.genai import types
 
 from app.api.errors import CompilationFailedError
 from app.config import settings
@@ -16,7 +17,7 @@ _TEXT_CACHE: dict[str, ConditionNode] = {}
 
 
 def cache_compiled_text(text: str, ast_dict: dict[str, Any]) -> ConditionNode:
-    """Pre-populate the text-hash cache (useful for deterministic testing/replay)."""
+    """Pre-populate the text-hash cache for deterministic testing and replay."""
     node = parse_ast(ast_dict)
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     _TEXT_CACHE[digest] = node
@@ -47,36 +48,40 @@ def _build_system_prompt() -> str:
     )
 
 
-async def _compile_one(client: httpx.AsyncClient, rule: dict[str, Any]) -> CompiledRule:
+async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> CompiledRule:
     text: str = rule["text"]
     text_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     node = _TEXT_CACHE.get(text_hash)
     if node is None:
-        if not settings.gemini_api_key:
+        if client is None:
             raise CompilationFailedError("GEMINI_API_KEY is not configured")
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{settings.gemini_model}:generateContent?key={settings.gemini_api_key}"
+        cfg = types.GenerateContentConfig(
+            temperature=0.0,
+            response_mime_type="application/json",
+            system_instruction=_build_system_prompt(),
         )
-        body = {
-            "systemInstruction": {"parts": [{"text": _build_system_prompt()}]},
-            "contents": [{"role": "user", "parts": [{"text": text}]}],
-            "generationConfig": {
-                "responseMimeType": "application/json",
-                "temperature": 0.0,
-            },
-        }
-        try:
-            resp = await client.post(url, json=body, timeout=settings.compile_timeout_s)
-            resp.raise_for_status()
-            data = resp.json()
-            raw_json = data["candidates"][0]["content"]["parts"][0]["text"]
-            ast_dict = json.loads(raw_json)
-            node = parse_ast(ast_dict)
-        except Exception as exc:
-            raise CompilationFailedError(f"Failed compiling rule {rule['id']}: {exc}") from exc
+        last_exc: Exception | None = None
+        for _attempt in range(settings.compile_retries + 1):
+            try:
+                resp = await asyncio.wait_for(
+                    client.aio.models.generate_content(
+                        model=settings.gemini_model,
+                        contents=text,
+                        config=cfg,
+                    ),
+                    timeout=settings.compile_timeout_s,
+                )
+                ast_dict = json.loads(resp.text)
+                node = parse_ast(ast_dict)
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+
+        if last_exc is not None or node is None:
+            raise CompilationFailedError(f"Failed compiling rule {rule['id']}: {last_exc}") from last_exc
 
         _TEXT_CACHE[text_hash] = node
 
@@ -96,5 +101,5 @@ async def _compile_one(client: httpx.AsyncClient, rule: dict[str, Any]) -> Compi
 async def compile_ruleset(rules: list[dict[str, Any]]) -> list[CompiledRule]:
     if not rules:
         return []
-    async with httpx.AsyncClient() as client:
-        return list(await asyncio.gather(*(_compile_one(client, r) for r in rules)))
+    client = genai.Client(api_key=settings.gemini_api_key) if settings.gemini_api_key else None
+    return list(await asyncio.gather(*(_compile_one(client, r) for r in rules)))

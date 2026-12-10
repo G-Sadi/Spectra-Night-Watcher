@@ -10,13 +10,9 @@ def extract_field(event: dict[str, Any], field_name: str) -> Any:
     if field_name == "cp_account_id":
         cp = event.get("counterparty")
         return cp.get("account_id") if isinstance(cp, dict) else None
-    if field_name == "account_cp":
-        acc = event.get("account_id")
-        cp = event.get("counterparty")
-        cp_acc = cp.get("account_id") if isinstance(cp, dict) else None
-        if acc is None or cp_acc is None:
-            return None
-        return (acc, cp_acc)
+    if field_name == "customer_id":
+        cust = event.get("customer")
+        return cust.get("id") if isinstance(cust, dict) else None
     return event.get(field_name)
 
 
@@ -41,11 +37,14 @@ def compute_feature(
         ev = entry.event
         if ev.get("type") not in spec.event_types:
             continue
+        if spec.predicate is not None and not spec.predicate(ev):
+            continue
         if extract_field(ev, spec.group_by) == group_key:
             matches.append((entry.ts_epoch, ev))
 
     if spec.include_current and current_event.get("type") in spec.event_types:
-        matches.append((current_ts, current_event))
+        if spec.predicate is None or spec.predicate(current_event):
+            matches.append((current_ts, current_event))
 
     if spec.agg == "count":
         return len(matches)

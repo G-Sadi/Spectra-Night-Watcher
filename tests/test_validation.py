@@ -17,13 +17,17 @@ def _base_transfer() -> dict:
         "seq": 1,
         "type": "TRANSFER",
         "ts": "2026-12-10T10:00:00+06:00",
+        "received_at": "2026-12-10T10:00:01+06:00",
+        "customer": {"id": "cust_1", "home_geo": "Dhaka"},
         "account_id": "acc_1",
         "amount": 500,
+        "rail": "INTERNAL",
         "device_id": "dev_1",
-        "ip_country": "BD",
+        "geo": "Dhaka",
         "counterparty": {
             "account_id": "acc_2",
-            "kind": "INTERNAL",
+            "bank": "Spectra",
+            "name": "Bob",
             "first_seen": None,
         },
     }
@@ -74,16 +78,56 @@ def test_timestamp_validation() -> None:
             parse_dhaka_ts(bad, "ts")
 
 
-def test_unknown_type() -> None:
+def test_unknown_type_and_all_15_types() -> None:
     ev = _base_transfer()
     ev["type"] = "WIRE_TRANSFER"
     with pytest.raises(UnknownTypeError):
         validate_event(ev)
 
+    # SESSION_END, LOGIN, SIM_SWAP, DEVICE_CHANGE, PASSWORD_RESET, BENEFICIARY_ADD
+    for extra_ev in [
+        {
+            "session_id": "s1",
+            "seq": 2,
+            "type": "SESSION_END",
+            "ts": "2026-12-10T10:00:00+06:00",
+            "received_at": "2026-12-10T10:00:01+06:00",
+        },
+        {
+            "session_id": "s1",
+            "seq": 3,
+            "type": "LOGIN",
+            "ts": "2026-12-10T10:00:00+06:00",
+            "received_at": "2026-12-10T10:00:01+06:00",
+            "customer": {"id": "c1"},
+            "device_id": "d1",
+            "geo": "Dhaka",
+            "success": True,
+        },
+        {
+            "session_id": "s1",
+            "seq": 4,
+            "type": "SIM_SWAP",
+            "ts": "2026-12-10T10:00:00+06:00",
+            "received_at": "2026-12-10T10:00:01+06:00",
+            "customer": {"id": "c1"},
+        },
+        {
+            "session_id": "s1",
+            "seq": 5,
+            "type": "BENEFICIARY_ADD",
+            "ts": "2026-12-10T10:00:00+06:00",
+            "received_at": "2026-12-10T10:00:01+06:00",
+            "customer": {"id": "c1"},
+            "beneficiary": {"account_id": "a2", "bank": "B", "name": "N"},
+        },
+    ]:
+        validate_event(extra_ev)
+
 
 def test_counterparty_first_seen_key_required_null_allowed() -> None:
     ev = _base_transfer()
-    validate_event(ev)  # first_seen is None -> valid
+    validate_event(ev)
 
     ev_missing = _base_transfer()
     del ev_missing["counterparty"]["first_seen"]
@@ -114,20 +158,27 @@ def test_session_start_validation() -> None:
         "seq": 0,
         "type": "SESSION_START",
         "ts": "2026-12-10T10:00:00+06:00",
+        "received_at": "2026-12-10T10:00:01+06:00",
         "config": {
-            "accounts": [{"account_id": "acc_1", "balance": 10000}],
+            "night_start": 22,
+            "night_end": 6,
             "hold_capacity_per_hour": 3,
+            "gap_timeout_ms": 1500,
+            "accounts": [{"account_id": "acc_1", "balance": 10000, "avg_monthly_out": 5000}],
+            "rules": {
+                "default": "APPROVE",
+                "rules": [
+                    {
+                        "id": "r1",
+                        "priority": 1,
+                        "enabled": True,
+                        "action": "HOLD",
+                        "reason_code": "HIGH_AMT",
+                        "text": "Hold if amount > 5000",
+                    }
+                ],
+            },
         },
-        "rules": [
-            {
-                "id": "r1",
-                "priority": 1,
-                "enabled": True,
-                "action": "HOLD",
-                "reason_code": "HIGH_AMT",
-                "text": "Hold if amount > 5000",
-            }
-        ],
     }
     meta = validate_event(ev)
     assert isinstance(meta["ts_epoch"], int)

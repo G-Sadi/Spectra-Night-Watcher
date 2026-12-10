@@ -13,8 +13,8 @@ class OpenHold:
     account_id: str
     amount: int
     event_type: str
+    rail: str | None = None
     counterparty_account_id: str | None = None
-    counterparty_kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +30,12 @@ class SessionState:
     session_id: str
     accounts: dict[str, int]
     reserved: dict[str, int]
+    avg_monthly_out: dict[str, int]
     hold_capacity_per_hour: int
+    night_start: int = 22
+    night_end: int = 6
+    gap_timeout_ms: int = 1500
+    default_decision: str = "APPROVE"
     frozen: set[str] = field(default_factory=set)
     open_holds: dict[int, OpenHold] = field(default_factory=dict)
     processed_events: dict[int, HistoryEntry] = field(default_factory=dict)

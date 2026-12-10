@@ -98,6 +98,8 @@ def evaluate_ruleset(
     rules: list[CompiledRule],
     event: dict[str, Any],
     facts: dict[str, Any],
+    *,
+    default_decision: str = "APPROVE",
 ) -> CombineResult:
     enabled_sorted = sorted(
         (r for r in rules if r.enabled),
@@ -111,4 +113,4 @@ def evaluate_ruleset(
             if rule.stop:
                 break
 
-    return combine_matches(matches)
+    return combine_matches(matches, default_decision=default_decision)

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.domain.pipeline import process_event
-from app.rules.compiler import cache_compiled_text, clear_compile_cache
+from app.rules.compiler import clear_compile_cache
 from app.rules.models import CompiledRule, LeafCondition
 from app.session.registry import session_registry
 
@@ -23,14 +23,18 @@ def _start_session(rules: list[CompiledRule], hold_cap: int = 2) -> None:
         "seq": 0,
         "type": "SESSION_START",
         "ts": "2026-12-10T10:00:00+06:00",
+        "received_at": "2026-12-10T10:00:01+06:00",
         "config": {
+            "night_start": 22,
+            "night_end": 6,
+            "hold_capacity_per_hour": hold_cap,
+            "gap_timeout_ms": 1500,
             "accounts": [
                 {"account_id": "acc_1", "balance": 10000},
                 {"account_id": "acc_2", "balance": 5000},
             ],
-            "hold_capacity_per_hour": hold_cap,
+            "rules": {"default": "APPROVE", "rules": []},
         },
-        "rules": [],
     }
     res = process_event(ev, 1000, compiled_rules=rules)
     assert res["decision"] == "ACK"
@@ -42,7 +46,7 @@ def _transfer(
     *,
     ts: str = "2026-12-10T10:05:00+06:00",
     ts_epoch: int = 1300,
-    kind: str = "INTERNAL",
+    rail: str = "INTERNAL",
     cp_acc: str = "acc_2",
 ) -> tuple[dict, int]:
     return (
@@ -51,13 +55,17 @@ def _transfer(
             "seq": seq,
             "type": "TRANSFER",
             "ts": ts,
+            "received_at": ts,
+            "customer": {"id": "c1", "home_geo": "Dhaka"},
             "account_id": "acc_1",
             "amount": amount,
+            "rail": rail,
             "device_id": "dev_1",
-            "ip_country": "BD",
+            "geo": "Dhaka",
             "counterparty": {
                 "account_id": cp_acc,
-                "kind": kind,
+                "bank": "Spectra",
+                "name": "Bob",
                 "first_seen": None,
             },
         },
@@ -81,15 +89,15 @@ def test_hold_capture_and_release() -> None:
     r1 = process_event(ev1, t1)
     assert r1["decision"] == "HOLD"
     assert r1["balance_after"] == 6000
-    assert session_registry.get("s1").accounts["acc_2"] == 5000  # Not credited yet
+    assert session_registry.get("s1").accounts["acc_2"] == 5000
 
-    # Verdict LEGIT -> captures funds and credits INTERNAL receiver
     process_event(
         {
             "session_id": "s1",
             "seq": 2,
             "type": "ANALYST_VERDICT",
             "ts": "2026-12-10T10:06:00+06:00",
+            "received_at": "2026-12-10T10:06:01+06:00",
             "ref_seq": 1,
             "verdict": "LEGIT",
         },
@@ -100,18 +108,17 @@ def test_hold_capture_and_release() -> None:
     assert state.reserved["acc_1"] == 0
     assert state.accounts["acc_2"] == 9000
 
-    # Hold capacity is NOT refunded within the hour; 2nd hold works, 3rd exceeds cap
     ev3, t3 = _transfer(3, 3500, ts="2026-12-10T10:07:00+06:00", ts_epoch=1420)
     r3 = process_event(ev3, t3)
     assert r3["decision"] == "HOLD"
 
-    # Verdict FRAUD -> releases hold AND marks cp_acc as confirmed_fraud_payee
     process_event(
         {
             "session_id": "s1",
             "seq": 4,
             "type": "ANALYST_VERDICT",
             "ts": "2026-12-10T10:08:00+06:00",
+            "received_at": "2026-12-10T10:08:01+06:00",
             "ref_seq": 3,
             "verdict": "FRAUD",
         },
@@ -120,7 +127,6 @@ def test_hold_capture_and_release() -> None:
     assert state.available_balance("acc_1") == 6000
     assert "acc_2" in state.confirmed_fraud_payees
 
-    # 3rd hold in same hour -> converted to APPROVE with HOLD_CAPACITY_EXCEEDED
     ev5, t5 = _transfer(5, 3500, ts="2026-12-10T10:09:00+06:00", ts_epoch=1540)
     r5 = process_event(ev5, t5)
     assert r5["decision"] == "APPROVE"
@@ -147,21 +153,22 @@ def test_freeze_and_credit_while_frozen() -> None:
     assert r1["actions"] == [{"type": "FREEZE", "account_id": "acc_1"}]
     assert r1["balance_after"] == 10000
 
-    # Subsequent money-out is declined with ACCOUNT_FROZEN
     ev2, t2 = _transfer(2, 100)
     r2 = process_event(ev2, t2)
     assert r2["decision"] == "DECLINE"
     assert r2["reason_codes"] == ["ACCOUNT_FROZEN"]
 
-    # Money-in still credits even when frozen
     r3 = process_event(
         {
             "session_id": "s1",
             "seq": 3,
             "type": "SALARY_CREDIT",
             "ts": "2026-12-10T10:10:00+06:00",
+            "received_at": "2026-12-10T10:10:01+06:00",
+            "customer": {"id": "c1"},
             "account_id": "acc_1",
             "amount": 2500,
+            "source": "Employer",
         },
         1600,
     )

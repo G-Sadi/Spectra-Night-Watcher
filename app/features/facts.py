@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from app.api.validation import parse_dhaka_ts
 from app.features.compute import compute_feature
 from app.features.registry import FEATURE_SPECS
 from app.session.state import SessionState
@@ -13,13 +13,13 @@ if TYPE_CHECKING:
 
 BUILTIN_FACTS = frozenset({
     "account.balance",
-    "account.frozen",
-    "account.open_holds",
-    "counterparty.confirmed_fraud",
+    "txn.hour",
+    "txn.geo_is_home",
+    "txn.amount_pct_of_monthly_avg",
     "counterparty.is_new",
-    "counterparty.age_days",
-    "tx.hour_dhaka",
-    "tx.is_night",
+    "counterparty.first_seen_days",
+    "counterparty.confirmed_fraud",
+    "counterparty.mins_since_beneficiary_add",
 })
 
 
@@ -50,50 +50,71 @@ def resolve_builtin_fact(
             return None
         return state.available_balance(account_id)
 
-    if keyword == "account.frozen":
-        if account_id is None:
-            return None
-        return account_id in state.frozen
-
-    if keyword == "account.open_holds":
-        if account_id is None:
-            return None
-        return sum(1 for h in state.open_holds.values() if h.account_id == account_id)
-
-    if keyword == "counterparty.confirmed_fraud":
-        cp = event.get("counterparty")
-        if not isinstance(cp, dict):
-            return None
-        return cp["account_id"] in state.confirmed_fraud_payees
-
-    if keyword == "counterparty.is_new":
-        cp = event.get("counterparty")
-        if not isinstance(cp, dict):
-            return None
-        return cp.get("first_seen") is None
-
-    if keyword == "counterparty.age_days":
-        cp = event.get("counterparty")
-        if not isinstance(cp, dict):
-            return None
-        first_seen = cp.get("first_seen")
-        if first_seen is None:
-            return None
-        fs_epoch = parse_dhaka_ts(first_seen, "counterparty.first_seen")
-        return max(0, (ts_epoch - fs_epoch) // 86400)
-
-    if keyword == "tx.hour_dhaka":
+    if keyword == "txn.hour":
         ts_str = event.get("ts")
         if not isinstance(ts_str, str) or len(ts_str) < 13:
             return None
         return int(ts_str[11:13])
 
-    if keyword == "tx.is_night":
-        ts_str = event.get("ts")
-        if not isinstance(ts_str, str) or len(ts_str) < 13:
+    if keyword == "txn.geo_is_home":
+        geo = event.get("geo")
+        cust = event.get("customer")
+        home_geo = cust.get("home_geo") if isinstance(cust, dict) else None
+        if geo is None or home_geo is None:
             return None
-        hour = int(ts_str[11:13])
-        return hour >= 22 or hour < 6
+        return geo == home_geo
+
+    if keyword == "txn.amount_pct_of_monthly_avg":
+        amount = event.get("amount")
+        if account_id is None or type(amount) is not int:
+            return None
+        avg = state.avg_monthly_out.get(account_id, 0)
+        return (amount * 100) // max(1, avg)
+
+    # Transfer-only counterparty facts
+    if event.get("type") != "TRANSFER":
+        return None
+    cp = event.get("counterparty")
+    if not isinstance(cp, dict):
+        return None
+
+    if keyword == "counterparty.is_new":
+        return cp.get("first_seen") is None
+
+    if keyword == "counterparty.first_seen_days":
+        first_seen = cp.get("first_seen")
+        ts_str = event.get("ts")
+        if first_seen is None or not isinstance(ts_str, str):
+            return None
+        ts_date = datetime.fromisoformat(ts_str).date()
+        fs_date = datetime.fromisoformat(first_seen).date()
+        return (ts_date - fs_date).days
+
+    if keyword == "counterparty.confirmed_fraud":
+        return cp["account_id"] in state.confirmed_fraud_payees
+
+    if keyword == "counterparty.mins_since_beneficiary_add":
+        cust = event.get("customer")
+        cust_id = cust.get("id") if isinstance(cust, dict) else None
+        cp_acc = cp.get("account_id")
+        if cust_id is None or cp_acc is None:
+            return None
+        for entry in reversed(state.history):
+            if entry.ts_epoch > ts_epoch:
+                continue
+            ev = entry.event
+            if ev.get("type") != "BENEFICIARY_ADD":
+                continue
+            ev_cust = ev.get("customer")
+            ev_ben = ev.get("beneficiary")
+            if (
+                isinstance(ev_cust, dict)
+                and ev_cust.get("id") == cust_id
+                and isinstance(ev_ben, dict)
+                and ev_ben.get("account_id") == cp_acc
+            ):
+                return (ts_epoch - entry.ts_epoch) // 60
+        return None
 
     return None
 

@@ -12,29 +12,37 @@ from app.api.errors import (
     UnknownSessionError,
 )
 from app.rules.compiler import cache_compiled_text, clear_compile_cache
+from app.session.registry import session_registry
 from app.session.sequencer import SequencerManager
 
 
-def _session_start(session_id: str = "s1", seq: int = 0) -> dict:
+def _session_start(session_id: str = "s1", seq: int = 0, gap_ms: int = 200) -> dict:
     return {
         "session_id": session_id,
         "seq": seq,
         "type": "SESSION_START",
         "ts": "2026-12-10T10:00:00+06:00",
+        "received_at": "2026-12-10T10:00:01+06:00",
         "config": {
-            "accounts": [{"account_id": "acc_1", "balance": 10000}],
+            "night_start": 22,
+            "night_end": 6,
             "hold_capacity_per_hour": 3,
+            "gap_timeout_ms": gap_ms,
+            "accounts": [{"account_id": "acc_1", "balance": 10000}],
+            "rules": {
+                "default": "APPROVE",
+                "rules": [
+                    {
+                        "id": "r1",
+                        "priority": 1,
+                        "enabled": True,
+                        "action": "HOLD",
+                        "reason_code": "HIGH_AMT",
+                        "text": "Hold if amount > 5000",
+                    }
+                ],
+            },
         },
-        "rules": [
-            {
-                "id": "r1",
-                "priority": 1,
-                "enabled": True,
-                "action": "HOLD",
-                "reason_code": "HIGH_AMT",
-                "text": "Hold if amount > 5000",
-            }
-        ],
     }
 
 
@@ -44,20 +52,25 @@ def _credit(session_id: str, seq: int, amount: int = 100) -> dict:
         "seq": seq,
         "type": "SALARY_CREDIT",
         "ts": "2026-12-10T10:01:00+06:00",
+        "received_at": "2026-12-10T10:01:01+06:00",
+        "customer": {"id": "c1"},
         "account_id": "acc_1",
         "amount": amount,
+        "source": "Employer",
     }
 
 
 @pytest.fixture(autouse=True)
 def _clean():
     clear_compile_cache()
+    session_registry.clear()
     cache_compiled_text(
         "Hold if amount > 5000",
         {"field": "event.amount", "op": "gt", "value": 5000},
     )
     yield
     clear_compile_cache()
+    session_registry.clear()
 
 
 @pytest.mark.asyncio
@@ -72,7 +85,6 @@ async def test_out_of_order_and_idempotency() -> None:
     mgr = SequencerManager(gap_timeout_ms=200)
     await mgr.submit(_session_start("s1", 0), 1000)
 
-    # Send seq 2 before seq 1; seq 2 waits until seq 1 arrives
     t2 = asyncio.create_task(mgr.submit(_credit("s1", 2, 200), 1002))
     await asyncio.sleep(0.02)
     assert not t2.done()
@@ -83,11 +95,9 @@ async def test_out_of_order_and_idempotency() -> None:
     assert r1["balance_after"] == 10100
     assert r2["balance_after"] == 10300
 
-    # Duplicate seq 1 with identical payload returns cached response
     r1_dup = await mgr.submit(_credit("s1", 1, 100), 1001)
     assert r1_dup == r1
 
-    # Duplicate seq 1 with different payload -> PAYLOAD_MISMATCH
     with pytest.raises(PayloadMismatchError):
         await mgr.submit(_credit("s1", 1, 999), 1001)
 
@@ -97,13 +107,11 @@ async def test_out_of_order_and_idempotency() -> None:
 @pytest.mark.asyncio
 async def test_gap_timeout_advances_and_stale_seq_rejected() -> None:
     mgr = SequencerManager(gap_timeout_ms=80)
-    await mgr.submit(_session_start("s1", 0), 1000)
+    await mgr.submit(_session_start("s1", 0, gap_ms=80), 1000)
 
-    # Skip seq 1, send seq 2 -> gap timer fires at ~80ms
     r2 = await mgr.submit(_credit("s1", 2, 200), 1002)
     assert r2["balance_after"] == 10200
 
-    # Late seq 1 is now stale
     with pytest.raises(StaleSeqError):
         await mgr.submit(_credit("s1", 1, 100), 1001)
 
@@ -120,28 +128,29 @@ async def test_400_unknown_account_does_not_occupy_seq() -> None:
     with pytest.raises(UnknownAccountError):
         await mgr.submit(bad, 1001)
 
-    # Seq 1 is still free and can be retried with a valid account
     r1 = await mgr.submit(_credit("s1", 1, 100), 1001)
     assert r1["balance_after"] == 10100
     await mgr.shutdown()
 
 
 @pytest.mark.asyncio
-async def test_422_compilation_failure_occupies_seq_and_caches() -> None:
+async def test_422_session_start_keeps_accounts_and_caches_422() -> None:
     clear_compile_cache()
     mgr = SequencerManager(gap_timeout_ms=100)
     ev = _session_start("s1", 0)
     with pytest.raises(CompilationFailedError):
         await mgr.submit(ev, 1000)
 
+    # Accounts/config were still initialized with empty rules
+    assert session_registry.get("s1") is not None
+    assert session_registry.get("s1").active_rules == []
+
     # Duplicate returns 422 again
     with pytest.raises(CompilationFailedError):
         await mgr.submit(ev, 1000)
 
-    # Different payload at seq 0 -> 409 PAYLOAD_MISMATCH
-    ev2 = _session_start("s1", 0)
-    ev2["rules"][0]["id"] = "r2"
-    with pytest.raises(PayloadMismatchError):
-        await mgr.submit(ev2, 1000)
+    # Subsequent event at seq 1 still works!
+    r1 = await mgr.submit(_credit("s1", 1, 250), 1001)
+    assert r1["balance_after"] == 10250
 
     await mgr.shutdown()

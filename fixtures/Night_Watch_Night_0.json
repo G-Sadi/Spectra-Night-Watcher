@@ -16,13 +16,13 @@
       "field": "event.memo", "op": "contains_any", "value": ["urgent", "crypto"]
     },
     "Disabled test rule": {
-      "field": "f.out_count_5m", "op": "gt", "value": 0
+      "field": "f.out_count_10m", "op": "gt", "value": 0
     },
     "Decline MFS cashout over 15000 at night": {
       "all": [
         {"field": "event.type", "op": "eq", "value": "MFS_CASHOUT"},
         {"field": "event.amount", "op": "gt", "value": 15000},
-        {"field": "tx.is_night", "op": "eq", "value": true}
+        {"field": "txn.hour", "op": "gte", "value": 22}
       ]
     }
   },
@@ -35,58 +35,65 @@
           "seq": 0,
           "type": "SESSION_START",
           "ts": "2026-12-10T22:00:00+06:00",
+          "received_at": "2026-12-10T22:00:01+06:00",
           "config": {
+            "night_start": 22,
+            "night_end": 6,
+            "hold_capacity_per_hour": 3,
+            "gap_timeout_ms": 1500,
             "accounts": [
-              {"account_id": "acc_alice", "balance": 50000},
-              {"account_id": "acc_bob", "balance": 10000},
-              {"account_id": "acc_mule", "balance": 0}
+              {"account_id": "acc_alice", "balance": 50000, "avg_monthly_out": 10000},
+              {"account_id": "acc_bob", "balance": 10000, "avg_monthly_out": 5000},
+              {"account_id": "acc_mule", "balance": 0, "avg_monthly_out": 0}
             ],
-            "hold_capacity_per_hour": 3
-          },
-          "rules": [
-            {
-              "id": "r_confirmed_fraud",
-              "priority": 1,
-              "enabled": true,
-              "action": "DECLINE",
-              "reason_code": "CONFIRMED_FRAUD_PAYEE",
-              "stop": true,
-              "freeze": true,
-              "text": "Decline and freeze any transfer to a confirmed fraud counterparty"
-            },
-            {
-              "id": "r_high_amt",
-              "priority": 10,
-              "enabled": true,
-              "action": "HOLD",
-              "reason_code": "HIGH_AMOUNT",
-              "text": "Hold any outbound transaction over 5000"
-            },
-            {
-              "id": "r_vel_30m",
-              "priority": 20,
-              "enabled": true,
-              "action": "HOLD",
-              "reason_code": "VELOCITY_30M",
-              "text": "Hold when 30m inclusive outbound sum exceeds 8000"
-            },
-            {
-              "id": "r_memo",
-              "priority": 30,
-              "enabled": true,
-              "action": "HOLD",
-              "reason_code": "SUSPICIOUS_MEMO",
-              "text": "Hold if memo mentions urgent or crypto"
-            },
-            {
-              "id": "r_disabled",
-              "priority": 5,
-              "enabled": false,
-              "action": "DECLINE",
-              "reason_code": "DISABLED_RC",
-              "text": "Disabled test rule"
+            "rules": {
+              "default": "APPROVE",
+              "rules": [
+                {
+                  "id": "r_confirmed_fraud",
+                  "priority": 1,
+                  "enabled": true,
+                  "action": "DECLINE",
+                  "reason_code": "CONFIRMED_FRAUD_PAYEE",
+                  "stop": true,
+                  "freeze": true,
+                  "text": "Decline and freeze any transfer to a confirmed fraud counterparty"
+                },
+                {
+                  "id": "r_high_amt",
+                  "priority": 10,
+                  "enabled": true,
+                  "action": "HOLD",
+                  "reason_code": "HIGH_AMOUNT",
+                  "text": "Hold any outbound transaction over 5000"
+                },
+                {
+                  "id": "r_vel_30m",
+                  "priority": 20,
+                  "enabled": true,
+                  "action": "HOLD",
+                  "reason_code": "VELOCITY_30M",
+                  "text": "Hold when 30m inclusive outbound sum exceeds 8000"
+                },
+                {
+                  "id": "r_memo",
+                  "priority": 30,
+                  "enabled": true,
+                  "action": "HOLD",
+                  "reason_code": "SUSPICIOUS_MEMO",
+                  "text": "Hold if memo mentions urgent or crypto"
+                },
+                {
+                  "id": "r_disabled",
+                  "priority": 5,
+                  "enabled": false,
+                  "action": "DECLINE",
+                  "reason_code": "DISABLED_RC",
+                  "text": "Disabled test rule"
+                }
+              ]
             }
-          ]
+          }
         },
         "expected": {
           "status": 200,
@@ -105,14 +112,18 @@
           "seq": 2,
           "type": "TRANSFER",
           "ts": "2026-12-10T22:02:00+06:00",
+          "received_at": "2026-12-10T22:02:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
           "amount": 6000,
+          "rail": "INTERNAL",
           "device_id": "dev_alice",
-          "ip_country": "BD",
+          "geo": "Dhaka",
           "memo": "URGENT invoice",
           "counterparty": {
             "account_id": "acc_bob",
-            "kind": "INTERNAL",
+            "bank": "Spectra",
+            "name": "Bob",
             "first_seen": null
           }
         },
@@ -136,8 +147,11 @@
           "seq": 1,
           "type": "SALARY_CREDIT",
           "ts": "2026-12-10T22:01:00+06:00",
+          "received_at": "2026-12-10T22:01:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
-          "amount": 3000
+          "amount": 3000,
+          "source": "Employer"
         },
         "expected": {
           "status": 200,
@@ -157,6 +171,7 @@
           "seq": 3,
           "type": "ANALYST_VERDICT",
           "ts": "2026-12-10T22:03:00+06:00",
+          "received_at": "2026-12-10T22:03:01+06:00",
           "ref_seq": 2,
           "verdict": "LEGIT"
         },
@@ -175,13 +190,17 @@
           "seq": 4,
           "type": "TRANSFER",
           "ts": "2026-12-10T22:05:00+06:00",
+          "received_at": "2026-12-10T22:05:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
           "amount": 2500,
+          "rail": "INTERNAL",
           "device_id": "dev_alice",
-          "ip_country": "BD",
+          "geo": "Dhaka",
           "counterparty": {
             "account_id": "acc_mule",
-            "kind": "INTERNAL",
+            "bank": "Spectra",
+            "name": "Mule",
             "first_seen": null
           }
         },
@@ -205,6 +224,7 @@
           "seq": 5,
           "type": "ANALYST_VERDICT",
           "ts": "2026-12-10T22:06:00+06:00",
+          "received_at": "2026-12-10T22:06:01+06:00",
           "ref_seq": 4,
           "verdict": "FRAUD"
         },
@@ -223,13 +243,17 @@
           "seq": 6,
           "type": "TRANSFER",
           "ts": "2026-12-10T22:07:00+06:00",
+          "received_at": "2026-12-10T22:07:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
           "amount": 1000,
+          "rail": "INTERNAL",
           "device_id": "dev_alice",
-          "ip_country": "BD",
+          "geo": "Dhaka",
           "counterparty": {
             "account_id": "acc_mule",
-            "kind": "INTERNAL",
+            "bank": "Spectra",
+            "name": "Mule",
             "first_seen": null
           }
         },
@@ -253,12 +277,13 @@
           "seq": 7,
           "type": "CARD_TXN",
           "ts": "2026-12-10T22:08:00+06:00",
+          "received_at": "2026-12-10T22:08:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
           "amount": 500,
-          "device_id": "dev_alice",
-          "ip_country": "BD",
-          "merchant_id": "m_1",
-          "mcc": "5411"
+          "card_id": "card_1",
+          "merchant": {"id": "m_1", "category": "5411", "country": "BD"},
+          "entry_mode": "POS"
         },
         "expected": {
           "status": 200,
@@ -276,8 +301,11 @@
           "seq": 8,
           "type": "REMITTANCE_IN",
           "ts": "2026-12-10T22:09:00+06:00",
+          "received_at": "2026-12-10T22:09:01+06:00",
+          "customer": {"id": "cust_alice", "home_geo": "Dhaka"},
           "account_id": "acc_alice",
-          "amount": 2000
+          "amount": 2000,
+          "source_country": "AE"
         },
         "expected": {
           "status": 200,
@@ -295,16 +323,20 @@
           "seq": 9,
           "type": "RULES_UPDATE",
           "ts": "2026-12-10T22:10:00+06:00",
-          "rules": [
-            {
-              "id": "r_night_cashout",
-              "priority": 1,
-              "enabled": true,
-              "action": "DECLINE",
-              "reason_code": "NIGHT_CASHOUT",
-              "text": "Decline MFS cashout over 15000 at night"
-            }
-          ]
+          "received_at": "2026-12-10T22:10:01+06:00",
+          "rules": {
+            "default": "APPROVE",
+            "rules": [
+              {
+                "id": "r_night_cashout",
+                "priority": 1,
+                "enabled": true,
+                "action": "DECLINE",
+                "reason_code": "NIGHT_CASHOUT",
+                "text": "Decline MFS cashout over 15000 at night"
+              }
+            ]
+          }
         },
         "expected": {
           "status": 200,
@@ -321,11 +353,12 @@
           "seq": 10,
           "type": "MFS_CASHOUT",
           "ts": "2026-12-10T22:11:00+06:00",
+          "received_at": "2026-12-10T22:11:01+06:00",
+          "customer": {"id": "cust_bob", "home_geo": "Dhaka"},
           "account_id": "acc_bob",
           "amount": 5000,
-          "device_id": "dev_bob",
-          "ip_country": "BD",
-          "agent_id": "agent_1"
+          "agent_id": "agent_1",
+          "geo": "Dhaka"
         },
         "expected": {
           "status": 200,
@@ -335,7 +368,7 @@
           "actions": [],
           "balance_after": 11000,
           "facts": {
-            "tx.is_night": true
+            "txn.hour": 22
           }
         }
       }

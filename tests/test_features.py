@@ -12,6 +12,7 @@ def _make_state() -> SessionState:
         session_id="s1",
         accounts={"acc_1": 10000, "acc_2": 5000},
         reserved={"acc_1": 0, "acc_2": 0},
+        avg_monthly_out={"acc_1": 2000, "acc_2": 0},
         hold_capacity_per_hour=3,
     )
 
@@ -32,44 +33,50 @@ def test_window_inclusive_and_mins_since_floor() -> None:
     history = [
         HistoryEntry(
             seq=1,
-            event={"type": "TRANSFER", "account_id": "acc_1", "amount": 500, "device_id": "d1", "ip_country": "BD"},
+            event={"type": "TRANSFER", "account_id": "acc_1", "amount": 500, "device_id": "d1", "geo": "Dhaka"},
             ts_epoch=1000,
             decision="APPROVE",
         ),
         HistoryEntry(
             seq=2,
-            event={"type": "TRANSFER", "account_id": "acc_1", "amount": 700, "device_id": "d1", "ip_country": "BD"},
-            ts_epoch=2800,  # 1800s later
-            decision="DECLINE",  # DECLINE still counts in history!
+            event={"type": "TRANSFER", "account_id": "acc_1", "amount": 700, "device_id": "d1", "geo": "Dhaka"},
+            ts_epoch=2800,
+            decision="DECLINE",
         ),
     ]
-    cur = {"type": "TRANSFER", "account_id": "acc_1", "amount": 300, "device_id": "d1", "ip_country": "BD"}
+    cur = {"type": "TRANSFER", "account_id": "acc_1", "amount": 300, "device_id": "d1", "geo": "Dhaka"}
 
-    # At t=2800, 30m window = [1000, 2800] inclusive -> both seq 1 and seq 2 match
     assert compute_feature(FEATURE_SPECS["f.out_count_30m"], history, cur, 2800) == 2
     assert compute_feature(FEATURE_SPECS["f.out_sum_30m"], history, cur, 2800) == 1200
     assert compute_feature(FEATURE_SPECS["f.out_sum_30m_inc"], history, cur, 2800) == 1500
-
-    # mins_since_out at t=2890: (2890 - 2800) // 60 == 1
     assert compute_feature(FEATURE_SPECS["f.mins_since_out"], history, cur, 2890) == 1
 
 
 def test_missing_grouping_key_and_empty_defaults() -> None:
-    cur_no_cp = {"type": "CARD_TXN", "account_id": "acc_1", "amount": 100}
-    # f.cp_senders_30m groups by cp_account_id -> missing -> None
+    cur_no_cp = {"type": "CARD_TXN", "account_id": "acc_1", "card_id": "card_1", "amount": 100}
     assert compute_feature(FEATURE_SPECS["f.cp_senders_30m"], [], cur_no_cp, 1000) is None
-
-    # Empty defaults: 0 for count/distinct/sum, None for max/latest/mins_since
-    assert compute_feature(FEATURE_SPECS["f.out_count_5m"], [], cur_no_cp, 1000) == 0
-    assert compute_feature(FEATURE_SPECS["f.out_sum_5m"], [], cur_no_cp, 1000) == 0
-    assert compute_feature(FEATURE_SPECS["f.distinct_devices_24h"], [], cur_no_cp, 1000) == 0
-    assert compute_feature(FEATURE_SPECS["f.out_max_60m"], [], cur_no_cp, 1000) is None
-    assert compute_feature(FEATURE_SPECS["f.last_ip_country"], [], cur_no_cp, 1000) is None
+    assert compute_feature(FEATURE_SPECS["f.out_count_10m"], [], cur_no_cp, 1000) == 0
+    assert compute_feature(FEATURE_SPECS["f.out_sum_15m"], [], cur_no_cp, 1000) == 0
+    assert compute_feature(FEATURE_SPECS["f.devices_60m"], [], cur_no_cp, 1000) is None
+    assert compute_feature(FEATURE_SPECS["f.card_max_30m"], [], cur_no_cp, 1000) is None
+    assert compute_feature(FEATURE_SPECS["f.last_memo"], [], cur_no_cp, 1000) is None
     assert compute_feature(FEATURE_SPECS["f.mins_since_out"], [], cur_no_cp, 1000) is None
 
 
-def test_compute_referenced_facts_excludes_event_and_disabled() -> None:
+def test_builtin_facts_and_referenced_filtering() -> None:
     state = _make_state()
+    state.history.append(
+        HistoryEntry(
+            seq=1,
+            event={
+                "type": "BENEFICIARY_ADD",
+                "customer": {"id": "c1"},
+                "beneficiary": {"account_id": "acc_2", "bank": "B", "name": "N"},
+            },
+            ts_epoch=1000,
+            decision="ACK",
+        )
+    )
     rules = [
         CompiledRule(
             id="r1",
@@ -78,7 +85,15 @@ def test_compute_referenced_facts_excludes_event_and_disabled() -> None:
             action="HOLD",
             reason_code="RC1",
             condition=LeafCondition("event.amount", "gt", 100),
-            referenced_keywords=frozenset({"event.amount", "account.balance"}),
+            referenced_keywords=frozenset({
+                "event.amount",
+                "account.balance",
+                "txn.hour",
+                "txn.geo_is_home",
+                "txn.amount_pct_of_monthly_avg",
+                "counterparty.first_seen_days",
+                "counterparty.mins_since_beneficiary_add",
+            }),
         ),
         CompiledRule(
             id="r2",
@@ -86,10 +101,30 @@ def test_compute_referenced_facts_excludes_event_and_disabled() -> None:
             enabled=False,
             action="DECLINE",
             reason_code="RC2",
-            condition=LeafCondition("f.out_count_5m", "gt", 3),
-            referenced_keywords=frozenset({"f.out_count_5m"}),
+            condition=LeafCondition("f.out_count_10m", "gt", 3),
+            referenced_keywords=frozenset({"f.out_count_10m"}),
         ),
     ]
-    ev = {"type": "TRANSFER", "account_id": "acc_1", "amount": 200, "ts": "2026-12-10T23:00:00+06:00"}
-    facts = compute_referenced_facts(state, ev, 1000, rules)
-    assert facts == {"account.balance": 10000}
+    ev = {
+        "type": "TRANSFER",
+        "account_id": "acc_1",
+        "amount": 500,
+        "ts": "2026-12-10T23:00:00+06:00",
+        "customer": {"id": "c1", "home_geo": "Dhaka"},
+        "geo": "Sylhet",
+        "counterparty": {
+            "account_id": "acc_2",
+            "bank": "B",
+            "name": "N",
+            "first_seen": "2026-12-07T09:00:00+06:00",
+        },
+    }
+    facts = compute_referenced_facts(state, ev, 1360, rules)
+    assert facts == {
+        "account.balance": 10000,
+        "counterparty.first_seen_days": 3,
+        "counterparty.mins_since_beneficiary_add": 6,
+        "txn.amount_pct_of_monthly_avg": 25,
+        "txn.geo_is_home": False,
+        "txn.hour": 23,
+    }

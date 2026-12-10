@@ -13,6 +13,7 @@ class Settings:
     gemini_api_key: str
     gemini_model: str
     compile_timeout_s: float
+    compile_retries: int
     gap_timeout_ms: int
     default_hold_capacity_per_hour: int
 
@@ -21,7 +22,8 @@ class Settings:
         return cls(
             gemini_api_key=os.getenv("GEMINI_API_KEY", ""),
             gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-            compile_timeout_s=float(os.getenv("COMPILE_TIMEOUT_S", "20.0")),
+            compile_timeout_s=float(os.getenv("COMPILE_TIMEOUT_S", "5.0")),
+            compile_retries=int(os.getenv("COMPILE_RETRIES", "1")),
             gap_timeout_ms=int(os.getenv("GAP_TIMEOUT_MS", "1500")),
             default_hold_capacity_per_hour=int(os.getenv("HOLD_CAPACITY_PER_HOUR", "3")),
         )

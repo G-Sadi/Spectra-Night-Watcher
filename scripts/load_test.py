@@ -23,7 +23,6 @@ async def main() -> None:
 
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        # 30 concurrent requests across 3 sessions (10 events each, sent out-of-order)
         sessions = ["load-s1", "load-s2", "load-s3"]
         start_tasks = [
             client.post(
@@ -33,20 +32,27 @@ async def main() -> None:
                     "seq": 0,
                     "type": "SESSION_START",
                     "ts": "2026-12-10T10:00:00+06:00",
+                    "received_at": "2026-12-10T10:00:01+06:00",
                     "config": {
-                        "accounts": [{"account_id": "acc_1", "balance": 100000}],
+                        "night_start": 22,
+                        "night_end": 6,
                         "hold_capacity_per_hour": 3,
+                        "gap_timeout_ms": 1500,
+                        "accounts": [{"account_id": "acc_1", "balance": 100000}],
+                        "rules": {
+                            "default": "APPROVE",
+                            "rules": [
+                                {
+                                    "id": "r1",
+                                    "priority": 1,
+                                    "enabled": True,
+                                    "action": "HOLD",
+                                    "reason_code": "HIGH_AMT",
+                                    "text": "Hold if amount > 5000",
+                                }
+                            ],
+                        },
                     },
-                    "rules": [
-                        {
-                            "id": "r1",
-                            "priority": 1,
-                            "enabled": True,
-                            "action": "HOLD",
-                            "reason_code": "HIGH_AMT",
-                            "text": "Hold if amount > 5000",
-                        }
-                    ],
                 },
             )
             for sid in sessions
@@ -54,7 +60,6 @@ async def main() -> None:
         start_resps = await asyncio.gather(*start_tasks)
         assert all(r.status_code == 200 and r.json()["decision"] == "ACK" for r in start_resps)
 
-        # Build 30 concurrent transfer requests (seq 1..10 per session, shuffled reverse per session)
         tx_tasks = []
         for sid in sessions:
             for seq in range(10, 0, -1):
@@ -66,13 +71,17 @@ async def main() -> None:
                             "seq": seq,
                             "type": "TRANSFER",
                             "ts": f"2026-12-10T10:{seq:02d}:00+06:00",
+                            "received_at": f"2026-12-10T10:{seq:02d}:01+06:00",
+                            "customer": {"id": f"cust_{sid}", "home_geo": "Dhaka"},
                             "account_id": "acc_1",
                             "amount": 1000,
+                            "rail": "NPSB",
                             "device_id": "dev_1",
-                            "ip_country": "BD",
+                            "geo": "Dhaka",
                             "counterparty": {
                                 "account_id": "ext_1",
-                                "kind": "EXTERNAL",
+                                "bank": "OtherBank",
+                                "name": "Ext",
                                 "first_seen": None,
                             },
                         },
@@ -84,7 +93,11 @@ async def main() -> None:
         assert all(r.status_code == 200 for r in resps), [r.text for r in resps if r.status_code != 200]
 
         for sid in sessions:
-            balances = sorted(r.json()["balance_after"] for r in resps if r.request.content.decode().find(sid) != -1)
+            balances = sorted(
+                r.json()["balance_after"]
+                for r in resps
+                if sid in r.request.content.decode()
+            )
             assert balances == [90000, 91000, 92000, 93000, 94000, 95000, 96000, 97000, 98000, 99000], balances
 
     sequencer_manager.clear()

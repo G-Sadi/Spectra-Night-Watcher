@@ -13,8 +13,9 @@ from app.api.errors import (
     StaleSeqError,
     UnknownSessionError,
 )
+from app.api.validation import extract_ruleset_spec
 from app.config import settings
-from app.domain.pipeline import process_event
+from app.domain.pipeline import init_session_from_start, process_event
 from app.rules.compiler import compile_ruleset
 from app.rules.models import CompiledRule
 from app.session.registry import session_registry
@@ -33,6 +34,7 @@ class PendingEntry:
     ts_epoch: int
     future: asyncio.Future[dict[str, Any]]
     compile_task: asyncio.Task[list[CompiledRule]] | None = None
+    default_decision: str = "APPROVE"
 
 
 @dataclass(slots=True)
@@ -48,6 +50,7 @@ class SessionSequencer:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     next_seq: int | None = None
     session_started: bool = False
+    gap_timeout_ms: int | None = None
     pending: dict[int, PendingEntry] = field(default_factory=dict)
     done: dict[int, DoneEntry] = field(default_factory=dict)
     gap_timer: asyncio.TimerHandle | None = None
@@ -66,9 +69,10 @@ class SequencerManager:
         self._sequencers: dict[str, SessionSequencer] = {}
         self._gap_timeout_ms = gap_timeout_ms
 
-    @property
-    def gap_timeout_s(self) -> float:
-        ms = self._gap_timeout_ms if self._gap_timeout_ms is not None else settings.gap_timeout_ms
+    def _gap_timeout_s(self, state: SessionSequencer) -> float:
+        if self._gap_timeout_ms is not None:
+            return self._gap_timeout_ms / 1000.0
+        ms = state.gap_timeout_ms if state.gap_timeout_ms is not None else settings.gap_timeout_ms
         return ms / 1000.0
 
     def _get_or_create(self, session_id: str) -> SessionSequencer:
@@ -116,14 +120,23 @@ class SequencerManager:
                     state.next_seq = seq
                 if event_type == "SESSION_START":
                     state.session_started = True
+                    state.gap_timeout_ms = payload["config"]["gap_timeout_ms"]
 
                 loop = asyncio.get_running_loop()
                 fut = loop.create_future()
                 fut.add_done_callback(_consume_unretrieved_exception)
 
                 compile_task: asyncio.Task[list[CompiledRule]] | None = None
-                if "rules" in payload:
-                    compile_task = asyncio.create_task(compile_ruleset(payload["rules"]))
+                default_decision = "APPROVE"
+                raw_rules = None
+                if event_type == "SESSION_START":
+                    raw_rules = payload["config"]["rules"]
+                elif event_type == "RULES_UPDATE":
+                    raw_rules = payload["rules"]
+
+                if raw_rules is not None:
+                    default_decision, rules_list = extract_ruleset_spec(raw_rules)
+                    compile_task = asyncio.create_task(compile_ruleset(rules_list))
 
                 state.pending[seq] = PendingEntry(
                     seq=seq,
@@ -132,6 +145,7 @@ class SequencerManager:
                     ts_epoch=ts_epoch,
                     future=fut,
                     compile_task=compile_task,
+                    default_decision=default_decision,
                 )
                 fut_to_await = fut
 
@@ -154,7 +168,7 @@ class SequencerManager:
         loop = asyncio.get_running_loop()
         state.gap_timer_seq = target_seq
         state.gap_timer = loop.call_later(
-            self.gap_timeout_s,
+            self._gap_timeout_s(state),
             lambda: asyncio.create_task(self._on_gap_timeout(state, target_seq)),
         )
 
@@ -202,6 +216,13 @@ class SequencerManager:
                         continue
 
                     if compile_exc is not None:
+                        if entry.payload["type"] == "SESSION_START":
+                            init_session_from_start(
+                                entry.payload,
+                                entry.ts_epoch,
+                                compiled_rules=[],
+                                default_decision=entry.default_decision,
+                            )
                         err = (
                             compile_exc
                             if isinstance(compile_exc, CompilationFailedError)
@@ -219,6 +240,7 @@ class SequencerManager:
                             entry.payload,
                             entry.ts_epoch,
                             compiled_rules=compiled_rules,
+                            default_decision=entry.default_decision,
                         )
                     except NightWatchError as exc:
                         if exc.status_code == 400:
