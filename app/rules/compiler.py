@@ -73,7 +73,9 @@ def _build_system_prompt() -> str:
         "- contains_any (case-insensitive substring match against string array)\n"
         "- is_missing (value: true)\n\n"
         "Allowed keywords (<keyword>):\n"
-        f"{kw_list}\n"
+        f"{kw_list}\n\n"
+        "Keyword hints:\n"
+        "- Use `counterparty.is_new` (eq true) when a rule checks if a payee has never been paid before / is a new payee.\n"
     )
 
 
@@ -93,7 +95,7 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
             response_mime_type="application/json",
             system_instruction=_build_system_prompt(),
         )
-        model_name = settings.gemini_model or "gemini-2.5-flash"
+        model_name = settings.gemini_model or "gemini-3.5-flash-lite"
         last_exc: Exception | None = None
         node: ConditionNode | None = None
         meta: dict[str, Any] = {}
