@@ -28,6 +28,12 @@ async def handle_domain_error(_request: Request, exc: NightWatchError) -> JSONRe
     return JSONResponse(status_code=exc.status_code, content={"error": exc.code})
 
 
+@app.exception_handler(Exception)
+async def handle_unexpected_error(_request: Request, exc: Exception) -> JSONResponse:
+    logger.exception("Unhandled error in /decide: %s", exc)
+    return JSONResponse(status_code=500, content={"error": "INTERNAL_ERROR"})
+
+
 @app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> JSONResponse:
     return JSONResponse(status_code=200, content={"status": "ok"})

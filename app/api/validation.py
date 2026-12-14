@@ -34,6 +34,7 @@ VALID_RAILS = frozenset({"NPSB", "BEFTN", "RTGS", "INTERNAL"})
 VALID_ENTRY_MODES = frozenset({"ONLINE", "POS"})
 
 _TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+06:00$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
 def is_strict_int(value: Any) -> bool:
@@ -263,7 +264,14 @@ def _validate_counterparty(cp: Any) -> None:
     if "first_seen" not in cp:
         raise MissingFieldError("counterparty.first_seen")
     if cp["first_seen"] is not None:
-        parse_dhaka_ts(cp["first_seen"], "counterparty.first_seen")
+        fs = cp["first_seen"]
+        if isinstance(fs, str) and _DATE_RE.match(fs):
+            try:
+                datetime.strptime(fs, "%Y-%m-%d")
+            except ValueError as exc:
+                raise InvalidFieldError("counterparty.first_seen", "invalid calendar date") from exc
+        else:
+            parse_dhaka_ts(fs, "counterparty.first_seen")
 
 
 def validate_event(payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING, Any
 
 from app.features.compute import compute_feature
@@ -68,7 +68,10 @@ def resolve_builtin_fact(
         amount = event.get("amount")
         if account_id is None or type(amount) is not int:
             return None
-        avg = state.avg_monthly_out.get(account_id, 0)
+        cust = event.get("customer")
+        avg = cust.get("avg_monthly_out") if isinstance(cust, dict) else None
+        if type(avg) is not int:
+            avg = state.avg_monthly_out.get(account_id, 0)
         return (amount * 100) // max(1, avg)
 
     # Transfer-only counterparty facts
@@ -87,7 +90,11 @@ def resolve_builtin_fact(
         if first_seen is None or not isinstance(ts_str, str):
             return None
         ts_date = datetime.fromisoformat(ts_str).date()
-        fs_date = datetime.fromisoformat(first_seen).date()
+        fs_date = (
+            date.fromisoformat(first_seen)
+            if len(first_seen) == 10
+            else datetime.fromisoformat(first_seen).date()
+        )
         return (ts_date - fs_date).days
 
     if keyword == "counterparty.confirmed_fraud":
