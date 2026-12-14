@@ -160,3 +160,51 @@ async def test_422_session_start_keeps_accounts_and_caches_422(monkeypatch: pyte
     assert r1["balance_after"] == 10250
 
     await mgr.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_inflight_duplicate_and_non_resetting_gap_timer() -> None:
+    mgr = SequencerManager(gap_timeout_ms=100)
+    await mgr.submit(_session_start("s1", 0, gap_ms=100), 1000)
+
+    # Send seq 2 and in-flight duplicate seq 2 while seq 1 is missing
+    t2_a = asyncio.create_task(mgr.submit(_credit("s1", 2, 200), 1002))
+    await asyncio.sleep(0.02)
+    t2_b = asyncio.create_task(mgr.submit(_credit("s1", 2, 200), 1002))
+    # Arriving seq 3 must NOT reset the 100ms gap timer for seq 1
+    await asyncio.sleep(0.03)
+    t3 = asyncio.create_task(mgr.submit(_credit("s1", 3, 300), 1003))
+
+    r2_a, r2_b, r3 = await asyncio.gather(t2_a, t2_b, t3)
+    assert r2_a == r2_b
+    assert r2_a["balance_after"] == 10200
+    assert r3["balance_after"] == 10500
+    await mgr.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_multi_session_isolation_and_idempotency_across_rules_update() -> None:
+    mgr = SequencerManager(gap_timeout_ms=150)
+    await mgr.submit(_session_start("s_iso_1", 0), 1000)
+    await mgr.submit(_session_start("s_iso_2", 0), 1000)
+
+    r_s1 = await mgr.submit(_credit("s_iso_1", 1, 500), 1001)
+    r_s2 = await mgr.submit(_credit("s_iso_2", 1, 900), 1001)
+    assert r_s1["balance_after"] == 10500
+    assert r_s2["balance_after"] == 10900
+
+    # Update rules in s_iso_1, then resend seq 1 -> must return original cached response
+    await mgr.submit(
+        {
+            "session_id": "s_iso_1",
+            "seq": 2,
+            "type": "RULES_UPDATE",
+            "ts": "2026-12-10T10:02:00+06:00",
+            "received_at": "2026-12-10T10:02:01+06:00",
+            "rules": {"default": "DECLINE", "rules": []},
+        },
+        1002,
+    )
+    r_s1_dup = await mgr.submit(_credit("s_iso_1", 1, 500), 1001)
+    assert r_s1_dup == r_s1
+    await mgr.shutdown()

@@ -110,13 +110,13 @@ def test_builtin_facts_and_referenced_filtering() -> None:
         "account_id": "acc_1",
         "amount": 500,
         "ts": "2026-12-10T23:00:00+06:00",
-        "customer": {"id": "c1", "home_geo": "Dhaka"},
+        "customer": {"id": "c1", "home_geo": "Dhaka", "avg_monthly_out": 2000},
         "geo": "Sylhet",
         "counterparty": {
             "account_id": "acc_2",
             "bank": "B",
             "name": "N",
-            "first_seen": "2026-12-07T09:00:00+06:00",
+            "first_seen": "2026-12-07",
         },
     }
     facts = compute_referenced_facts(state, ev, 1360, rules)
@@ -128,3 +128,38 @@ def test_builtin_facts_and_referenced_filtering() -> None:
         "txn.geo_is_home": False,
         "txn.hour": 23,
     }
+
+
+def test_sim_swap_failed_logins_and_small_card() -> None:
+    history = [
+        HistoryEntry(
+            seq=1,
+            event={"type": "SIM_SWAP", "customer": {"id": "c1"}},
+            ts_epoch=1000,
+            decision="ACK",
+        ),
+        HistoryEntry(
+            seq=2,
+            event={"type": "LOGIN", "customer": {"id": "c1"}, "device_id": "d1", "success": False},
+            ts_epoch=1200,
+            decision="ACK",
+        ),
+        HistoryEntry(
+            seq=3,
+            event={"type": "LOGIN", "customer": {"id": "c1"}, "device_id": "d1", "success": False},
+            ts_epoch=1500,
+            decision="ACK",
+        ),
+        HistoryEntry(
+            seq=4,
+            event={"type": "CARD_TXN", "account_id": "acc_1", "card_id": "card_1", "amount": 50},
+            ts_epoch=1600,
+            decision="APPROVE",
+        ),
+    ]
+    cur_tx = {"type": "TRANSFER", "account_id": "acc_1", "customer": {"id": "c1"}}
+    assert compute_feature(FEATURE_SPECS["f.mins_since_sim_swap"], history, cur_tx, 2800) == 30
+    assert compute_feature(FEATURE_SPECS["f.failed_logins_45m"], history, cur_tx, 2800) == 2
+
+    cur_card = {"type": "CARD_TXN", "account_id": "acc_1", "card_id": "card_1", "amount": 500}
+    assert compute_feature(FEATURE_SPECS["f.small_card_10m"], history, cur_card, 1800) == 1

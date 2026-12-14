@@ -140,6 +140,10 @@ def test_counterparty_first_seen_key_required_null_allowed() -> None:
     ev_valid_ts["counterparty"]["first_seen"] = "2026-12-01T09:00:00+06:00"
     validate_event(ev_valid_ts)
 
+    ev_valid_date = _base_transfer()
+    ev_valid_date["counterparty"]["first_seen"] = "2026-12-01"
+    validate_event(ev_valid_date)
+
 
 def test_memo_optional_and_extra_fields_ignored() -> None:
     ev = _base_transfer()

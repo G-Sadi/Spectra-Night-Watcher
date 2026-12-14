@@ -100,6 +100,70 @@ async def main() -> None:
             )
             assert balances == [90000, 91000, 92000, 93000, 94000, 95000, 96000, 97000, 98000, 99000], balances
 
+        # Rush-hour test: 30 concurrent requests on a SINGLE session & account
+        rush_sid = "load-rush-single"
+        r_start = await client.post(
+            "/decide",
+            json={
+                "session_id": rush_sid,
+                "seq": 0,
+                "type": "SESSION_START",
+                "ts": "2026-12-10T10:00:00+06:00",
+                "received_at": "2026-12-10T10:00:01+06:00",
+                "config": {
+                    "night_start": 22,
+                    "night_end": 6,
+                    "hold_capacity_per_hour": 3,
+                    "gap_timeout_ms": 1500,
+                    "accounts": [{"account_id": "acc_1", "balance": 30000}],
+                    "rules": {
+                        "default": "APPROVE",
+                        "rules": [
+                            {
+                                "id": "r1",
+                                "priority": 1,
+                                "enabled": True,
+                                "action": "HOLD",
+                                "reason_code": "HIGH_AMT",
+                                "text": "Hold if amount > 5000",
+                            }
+                        ],
+                    },
+                },
+            },
+        )
+        assert r_start.status_code == 200
+
+        rush_tasks = [
+            client.post(
+                "/decide",
+                json={
+                    "session_id": rush_sid,
+                    "seq": seq,
+                    "type": "TRANSFER",
+                    "ts": f"2026-12-10T10:{seq:02d}:00+06:00",
+                    "received_at": f"2026-12-10T10:{seq:02d}:01+06:00",
+                    "customer": {"id": "cust_rush", "home_geo": "Dhaka"},
+                    "account_id": "acc_1",
+                    "amount": 1000,
+                    "rail": "NPSB",
+                    "device_id": "dev_1",
+                    "geo": "Dhaka",
+                    "counterparty": {
+                        "account_id": "ext_1",
+                        "bank": "OtherBank",
+                        "name": "Ext",
+                        "first_seen": None,
+                    },
+                },
+            )
+            for seq in range(30, 0, -1)
+        ]
+        rush_resps = await asyncio.gather(*rush_tasks)
+        assert all(r.status_code == 200 for r in rush_resps)
+        rush_balances = sorted(r.json()["balance_after"] for r in rush_resps)
+        assert rush_balances == [i * 1000 for i in range(30)], rush_balances
+
     sequencer_manager.clear()
     clear_compile_cache()
     print("Load test passed: 30 concurrent OOO requests processed with zero race conditions.")

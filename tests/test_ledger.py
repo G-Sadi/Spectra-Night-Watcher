@@ -174,3 +174,42 @@ def test_freeze_and_credit_while_frozen() -> None:
     )
     assert r3["decision"] == "APPROVE"
     assert r3["balance_after"] == 12500
+
+
+def test_verdict_on_approved_transfer_and_noop_verdicts() -> None:
+    _start_session([])
+    ev1, t1 = _transfer(1, 500, rail="NPSB", cp_acc="X-999")
+    r1 = process_event(ev1, t1)
+    assert r1["decision"] == "APPROVE"
+
+    # Verdict on unknown ref_seq -> no-op
+    process_event(
+        {
+            "session_id": "s1",
+            "seq": 2,
+            "type": "ANALYST_VERDICT",
+            "ts": "2026-12-10T10:06:00+06:00",
+            "received_at": "2026-12-10T10:06:01+06:00",
+            "ref_seq": 999,
+            "verdict": "FRAUD",
+        },
+        1360,
+    )
+    state = session_registry.get("s1")
+    assert state.accounts["acc_1"] == 9500
+
+    # FRAUD verdict on an APPROVE'd TRANSFER still marks counterparty as confirmed_fraud
+    process_event(
+        {
+            "session_id": "s1",
+            "seq": 3,
+            "type": "ANALYST_VERDICT",
+            "ts": "2026-12-10T10:07:00+06:00",
+            "received_at": "2026-12-10T10:07:01+06:00",
+            "ref_seq": 1,
+            "verdict": "FRAUD",
+        },
+        1420,
+    )
+    assert "X-999" in state.confirmed_fraud_payees
+    assert state.accounts["acc_1"] == 9500

@@ -104,7 +104,7 @@ async def _compile_one(client: genai.Client | None, rule: dict[str, Any]) -> Com
             response_mime_type="application/json",
             system_instruction=_build_system_prompt(),
         )
-        model_name = settings.gemini_model or "gemini-2.5-flash"
+        model_name = settings.gemini_model or "gemini-3.5-flash-lite"
         timeout_s = settings.compile_timeout_s
         retries = settings.compile_retries
         last_exc: Exception | None = None

@@ -86,3 +86,12 @@ def test_multi_match_winning_reason_codes_stop_and_freeze() -> None:
     res_none = evaluate_ruleset([r1], {"amount": 50}, {}, default_decision="HOLD")
     assert res_none.decision == "HOLD"
     assert res_none.reason_codes == ["NONE"]
+
+
+def test_numeric_and_in_type_safety_and_is_missing_false() -> None:
+    assert eval_condition(LeafCondition("event.amount", "gte", 100), {"amount": True}, {}) is False
+    assert eval_condition(LeafCondition("event.amount", "lte", 100), {"amount": "100"}, {}) is False
+    assert eval_condition(LeafCondition("event.amount", "in", [True, "1"]), {"amount": 1}, {}) is False
+    assert eval_condition(LeafCondition("event.amount", "in", []), {"amount": 1}, {}) is False
+    assert eval_condition(LeafCondition("event.memo", "is_missing", False), {"memo": "hi"}, {}) is True
+    assert eval_condition(LeafCondition("event.memo", "is_missing", False), {}, {}) is False
